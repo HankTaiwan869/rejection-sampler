@@ -138,7 +138,6 @@ def find_optimal_M(
         f = _as_callable(pdf)
         a, b = pdf.support
 
-        # check non-negativity using Sympy
         if pdf.is_symbolic:
             try:
                 interval = sp.Interval(a, b)
@@ -166,9 +165,16 @@ def find_optimal_M(
                         except Exception:
                             pass
                 else:
+                    # check normalization
+                    integral = sp.integrate(pdf.func, (x, a, b))
+                    if abs(float(integral) - 1) > error:
+                        return False
+                    # check non-negativity
                     min_value = sp.minimum(pdf.func, x, domain=interval)
                     if min_value.is_real and float(min_value) < -error:
                         return False
+                    # two pdf tests are passed, return True
+                    return True
 
             except Exception:
                 # Fall back to numerical checks below.
