@@ -13,6 +13,15 @@ from rejection_sampler.exceptions import (
 )
 
 PDF = Callable[[float], float] | sp.Expr
+"""
+Accepted PDF representation.
+
+Can be either:
+- a callable Python function f(x)
+- a SymPy expression
+
+See README for more examples.
+"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -26,13 +35,13 @@ class _PDF:
         object.__setattr__(self, "support", support)
 
         if isinstance(pdf, sp.Expr):
-            is_symbolic = True
+            object.__setattr__(self, "is_symbolic", True)
+
         elif callable(pdf):
-            is_symbolic = False
+            object.__setattr__(self, "is_symbolic", False)
+
         else:
             raise PDFValidationError(f"Invalid input type of {pdf}.")
-
-        object.__setattr__(self, "is_symbolic", is_symbolic)
 
 
 def find_optimal_M(
@@ -126,7 +135,16 @@ def find_optimal_M(
 
     """
 
-    x = sp.Symbol("x", real=True)
+    # Dynamically retrieve variable 'x'
+    x = None
+    proposal = _PDF(proposal_pdf, proposal_support)
+    target = _PDF(target_pdf, target_support)
+    if target.is_symbolic:
+        x = next(iter(target.func.free_symbols), None)
+    if x is None and proposal.is_symbolic:
+        x = next(iter(proposal.func.free_symbols), None)
+    if x is None:
+        x = sp.Symbol("x", real=True)
 
     def _as_callable(pdf: _PDF) -> Callable[[float], float]:
         # turns sp.Expr into a callable function for numerical approximation
@@ -135,7 +153,6 @@ def find_optimal_M(
         return pdf.func
 
     def _is_valid_pdf(pdf: _PDF) -> bool:
-        f = _as_callable(pdf)
         a, b = pdf.support
 
         if pdf.is_symbolic:
@@ -180,6 +197,7 @@ def find_optimal_M(
                 # Fall back to numerical checks below.
                 pass
 
+        f = _as_callable(pdf)
         # Check non-negativity numerically on finite support
         if np.isfinite(a) and np.isfinite(b):
             try:
@@ -407,9 +425,6 @@ def find_optimal_M(
             raise ScipyFailedError("Return invalid M")
 
         return float(M)
-
-    proposal = _PDF(proposal_pdf, proposal_support)
-    target = _PDF(target_pdf, target_support)
 
     if not _support_check(proposal_support, target_support):
         raise PDFValidationError("Target support is not a subset of proposal support.")

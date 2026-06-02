@@ -1,6 +1,6 @@
 [project]
 name = "rejection-sampler"
-version = "0.1.2"
+version = "0.1.3"
 description = "A statistical computing toolkit for validating proposal distributions and computing optimal rejection-sampling constants."
 readme = "README.md"
 authors = [
@@ -27,6 +27,10 @@ dependencies = [
     "scipy>=1.17.1",
     "sympy>=1.14.0",
 ]
+
+[project.urls]
+Repository = "https://github.com/HankTaiwan869/rejection-sampler"
+Issues = "https://github.com/HankTaiwan869/rejection-sampler/issues"
 
 [build-system]
 requires = ["uv_build>=0.9.25,<0.10.0"]
