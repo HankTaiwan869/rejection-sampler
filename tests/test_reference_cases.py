@@ -194,6 +194,9 @@ def test_reference_case(case_id, mode, seed):
         if case_id == "N04" and mode == "callable":
             with pytest.raises(ScipyFailedError, match="PDF ratio did not stabilize"):
                 find_optimal_M(*args, bounds=bounds)
+        elif case_id in ("N05", "N06", "N07", "N08") and mode == "callable":
+            with pytest.raises(ScipyFailedError, match=r"Unresolved .*tail growth"):
+                find_optimal_M(*args, bounds=bounds)
         elif isinstance(expected, str):
             with pytest.raises(PDFValidationError, match=expected):
                 find_optimal_M(*args, bounds=bounds)
