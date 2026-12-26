@@ -13,6 +13,7 @@ half = Rational(1, 2)
 unit = (0, 1)
 positive = (0, np.inf)
 real = (-np.inf, np.inf)
+negative = (-np.inf, 0)
 normal = exp(-(x**2) / 2) / sqrt(2 * pi)
 wide_normal = exp(-(x**2) / 8) / (2 * sqrt(2 * pi))
 shifted_normal = normal.subs(x, x - 1)
@@ -118,6 +119,11 @@ CASES = {
     ),
     "R09": (exp(-Abs(x - 1)) / 2, laplace, real, real, sp.E),
     "R10": (student, cauchy, real, real, 2 * pi / (3 * sqrt(3))),
+    # Suprema approached only in the tails (derivations in docs/reference-cases.md).
+    "T01": (3 * x**2 / (1 + x) ** 4, (1 + x) ** -2, positive, positive, 3),
+    "T02": (2 * exp(x) * (1 - exp(x)), exp(x), negative, negative, 2),
+    "T03": (9 * (18 + x**2) ** (-3 * half), student, real, real, 9),
+    "T04": (3 * exp(-x) / (1 + 3 * exp(-x)) ** 2, logistic, real, real, 3),
     # Mixtures and piecewise densities
     "M01": (triangle, 1, unit, unit, 2),
     "M02": (triangle, beta22, unit, unit, 4 / 3),
@@ -182,26 +188,21 @@ def test_reference_case(case_id, mode, seed):
         target = _as_callable(target, target_support)
         proposal = _as_callable(proposal, proposal_support)
 
-    bounds = None
-    a, b = target_support
-    if np.isinf(b):
-        bounds = (-10, 10) if np.isneginf(a) else (a, a + 10)
-
     args = (target, target_support, proposal, proposal_support)
     state = np.random.get_state()
     try:
         np.random.seed(seed)
         if case_id == "N04" and mode == "callable":
             with pytest.raises(ScipyFailedError, match="PDF ratio did not stabilize"):
-                find_optimal_M(*args, bounds=bounds)
+                find_optimal_M(*args)
         elif case_id in ("N05", "N06", "N07", "N08") and mode == "callable":
             with pytest.raises(ScipyFailedError, match=r"Unresolved .*tail growth"):
-                find_optimal_M(*args, bounds=bounds)
+                find_optimal_M(*args)
         elif isinstance(expected, str):
             with pytest.raises(PDFValidationError, match=expected):
-                find_optimal_M(*args, bounds=bounds)
+                find_optimal_M(*args)
         else:
-            result = find_optimal_M(*args, bounds=bounds)
+            result = find_optimal_M(*args)
             assert result == pytest.approx(float(expected), rel=1e-6, abs=0)
     finally:
         np.random.set_state(state)

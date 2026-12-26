@@ -90,7 +90,6 @@ def test_callable_normal_vs_cauchy_unbounded_support_returns_known_M():
         target_support=(-np.inf, np.inf),
         proposal_pdf=proposal_pdf,
         proposal_support=(-np.inf, np.inf),
-        bounds=(-10.0, 10.0),
     )
 
     assert M == pytest.approx(expected_M, rel=1e-5)
@@ -108,7 +107,6 @@ def test_callable_exponential_vs_laplace_returns_known_M():
         target_support=(0, np.inf),
         proposal_pdf=proposal_pdf,
         proposal_support=(-np.inf, np.inf),
-        bounds=(0, 20),
     )
 
     assert M == pytest.approx(2.0, rel=1e-5)
@@ -303,7 +301,6 @@ def test_sympy_skew_normal_vs_cauchy_returns_finite_M():
         target_support=(-np.inf, np.inf),
         proposal_pdf=proposal_pdf,
         proposal_support=(-np.inf, np.inf),
-        bounds=(-10, 10),
     )
 
     assert M > 0
@@ -332,7 +329,6 @@ def test_sympy_inverse_gaussian_vs_exponential_returns_finite_M():
             target_support=(0, np.inf),
             proposal_pdf=proposal_pdf,
             proposal_support=(0, np.inf),
-            bounds=(1e-6, 30),
         )
 
     assert M > 0
@@ -358,7 +354,6 @@ def test_scipy_generalized_error_vs_cauchy_returns_finite_M():
         target_support=(-np.inf, np.inf),
         proposal_pdf=proposal_pdf,
         proposal_support=(-np.inf, np.inf),
-        bounds=(-20, 20),
     )
 
     assert M > 0

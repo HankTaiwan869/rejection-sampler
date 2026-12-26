@@ -7,7 +7,6 @@ import sympy as sp
 from scipy import integrate, optimize
 
 from rejection_sampler.exceptions import (
-    BoundsNotProvidedError,
     PDFValidationError,
     ScipyFailedError,
     SympyFailedError,
@@ -51,7 +50,6 @@ def find_optimal_M(
     proposal_pdf: PDF,
     proposal_support: tuple[float, float],
     error: float = 1e-6,
-    bounds: None | tuple[float, float] = None,
 ) -> float:
     """
     Validate a rejection-sampling setup and find or estimate the smallest
@@ -93,12 +91,7 @@ def find_optimal_M(
         Numerical tolerance used when checking:
         - PDF non-negativity
         - normalization
-        - floating-point comparisons
-
-    bounds : tuple[float, float] | None, default=None
-        Finite search window required for numerical optimization on infinite
-        target support. The search stays inside this window. Normalization
-        still covers each PDF's full support.
+        - floating-point comparisons and tail stabilization
 
     Returns
     -------
@@ -110,8 +103,6 @@ def find_optimal_M(
     ------
     PDFValidationError
         A PDF is invalid, supports are incompatible or domination fails.
-    BoundsNotProvidedError
-        Numerical optimization on infinite support requires bounds.
     ScipyFailedError
         A numerical calculation is unreliable or tail growth leaves the
         bound unresolved. A finite window alone cannot prove divergence.
@@ -139,11 +130,12 @@ def find_optimal_M(
     ...     (0, float("inf")),
     ...     proposal,
     ...     (0, float("inf")),
-    ...     bounds=(0, 10),
     ... )
 
     Note
     ---------
+    On infinite support the numerical search expands each tail independently.
+    A plateau cannot rule out further growth or an unseen peak.
     Use numerically stable formulas. For example, the standard logistic
     density is ``z / (1 + z)**2`` with ``z = np.exp(-abs(x))``.
 
@@ -167,6 +159,7 @@ def find_optimal_M(
         return pdf.func
 
     proposal_zeros = set()
+    search_interval = target.support
 
     def _refine_minima(
         objective: Callable[[float], float], samples: dict[float, float], label: str
@@ -213,7 +206,14 @@ def find_optimal_M(
             except (SympyFailedError, NotImplementedError, TypeError, ValueError):
                 pass
 
+        return _check_numeric_pdf(pdf, label)
+
+    def _check_numeric_pdf(pdf: _PDF, label: str) -> bool:
+        nonlocal search_interval
+        a, b = pdf.support
+        finite = np.isfinite(a) and np.isfinite(b)
         f = _as_callable(pdf)
+        points = {}
 
         def density(t: float) -> float:
             value = float(f(t))
@@ -223,6 +223,8 @@ def find_optimal_M(
                 raise PDFValidationError(
                     f"{label} is not a valid pdf. Negative at x={t}."
                 )
+            if not finite:
+                points[t] = max(value, 0.0)
             return value
 
         def check_minimum(t: float) -> float:
@@ -241,19 +243,18 @@ def find_optimal_M(
                 return density(b - distance) / t
             return (density(-distance) + density(distance)) / t
 
-        finite = np.isfinite(a) and np.isfinite(b)
-        try:
+        def check_interval(left: float, right: float) -> None:
             # Leave potentially singular endpoints to the ratio checks.
-            if finite or bounds is not None:
-                left, right = (a, b) if finite else (
-                    max(a, bounds[0]), min(b, bounds[1])
-                )
-                if left < right:
-                    grid = np.linspace(left, right, 17)[1:-1]
-                    samples = {t: check_minimum(t) for t in grid}
-                    _refine_minima(check_minimum, samples, label)
+            grid = np.linspace(left, right, 17)[1:-1]
+            try:
+                samples = {t: check_minimum(t) for t in grid}
+                _refine_minima(check_minimum, samples, label)
+            except (ArithmeticError, ValueError) as exc:
+                raise ScipyFailedError(f"Could not evaluate {label}: {exc}") from exc
 
-            # Normalization always covers the declared support, independent of bounds.
+        if finite:
+            check_interval(a, b)
+        try:
             options = dict(limit=200, full_output=True, epsabs=error / 10, epsrel=0)
             with np.errstate(
                 over="raise", invalid="ignore", divide="ignore", under="ignore"
@@ -263,6 +264,7 @@ def find_optimal_M(
                 except (OverflowError, FloatingPointError):
                     if finite:
                         raise
+                    points.clear()
                     result = integrate.quad(transformed, 0, 1, **options)
         except (ArithmeticError, ValueError) as exc:
             raise ScipyFailedError(f"Could not evaluate {label}: {exc}") from exc
@@ -280,6 +282,19 @@ def find_optimal_M(
             raise ScipyFailedError(
                 f"Uncertain {label} normalization: mass {integral} +/- {uncertainty}."
             )
+        if not finite:
+            # Approximate percentiles only seed the search. The mass check above
+            # uses adaptive quadrature over the entire declared support.
+            grid, values = np.array(sorted(points.items())).T
+            mass = integrate.cumulative_trapezoid(values, grid, initial=0)
+            lo, hi = np.interp([0.05, 0.95], mass / mass[-1], grid)
+            left = a if np.isfinite(a) else lo
+            right = b if np.isfinite(b) else hi
+            if not left < right:
+                raise ScipyFailedError(f"Could not locate {label} search interval.")
+            check_interval(left, right)
+            if pdf is target:
+                search_interval = left, right
         return True
 
     def _support_check(
@@ -404,17 +419,11 @@ def find_optimal_M(
         f = _as_callable(target)
         g = _as_callable(proposal)
         a, b = target.support
-        if np.isfinite(a) and np.isfinite(b):
-            left, right = a, b
-        elif bounds is None:
-            raise BoundsNotProvidedError(
-                "Please provide sufficiently large bounds for numerical "
-                "optimization. Or try using Sympy expression for analytic optimization."
-            )
-        else:
-            left, right = max(a, bounds[0]), min(b, bounds[1])
-            if left >= right:
-                raise ScipyFailedError("No search interval within the target support.")
+        # Symbolic validation may have finished without taking numerical samples.
+        if not np.all(np.isfinite(search_interval)):
+            if not _check_numeric_pdf(target, "Target pdf"):
+                raise ScipyFailedError("Could not locate the numerical target mass.")
+        left, right = search_interval
 
         def _ratio_at(t: float) -> float | None:
             nonlocal best
@@ -436,15 +445,17 @@ def find_optimal_M(
             except ZeroDivisionError:
                 ft = gt = np.nan
 
-            at_cutoff = (t == left and left > a) or (t == right and right < b)
-            if at_cutoff and not (np.isfinite(ft) and np.isfinite(gt)):
-                raise ScipyFailedError(f"Non-finite PDF at search bound x={t}.")
+            in_tail = (t <= left and left > a) or (t >= right and right < b)
+            if in_tail and not (np.isfinite(ft) and np.isfinite(gt)):
+                raise ScipyFailedError(f"Non-finite PDF in the tail at x={t}.")
             if ft < -error:
                 raise PDFValidationError(f"Target pdf is negative at x={t}.")
             if gt < -error:
                 raise PDFValidationError(f"Proposal pdf is negative at x={t}.")
             if np.isnan(ft) or np.isnan(gt) or (np.isinf(ft) and np.isinf(gt)):
                 return None
+            if in_tail and gt < np.finfo(float).tiny:
+                raise ScipyFailedError(f"Proposal may have underflowed at x={t}.")
             if (gt == 0 and ft > 0) or np.isinf(ft):
                 raise PDFValidationError(f"Unbounded PDF ratio at x={t}.")
             if gt <= 0:
@@ -506,35 +517,51 @@ def find_optimal_M(
 
         _refine_minima(neg_ratio, samples, "PDF ratio")
 
-        # Compare successively wider windows from half to full width on
-        # each side. A true support endpoint can attain the maximum.
-        growing = []
-        for side, endpoint, probes in (
-            ("left", a, grid[:5][::-1]),
-            ("right", b, grid[-5:]),
+        # Extend each infinite side without diluting the central grid. Retain
+        # one inner neighbor so peaks at the joins can also be refined.
+        center = (left + right) / 2
+        if np.isfinite(a):
+            center = a
+        elif np.isfinite(b):
+            center = b
+        for side, endpoint, edge, neighbor in (
+            ("left", a, left, grid[1]),
+            ("right", b, right, grid[-2]),
         ):
-            if probes[-1] == endpoint:
+            if np.isfinite(endpoint):
                 continue
-            ratios = np.array([-samples[t] for t in probes])
-            gains = np.diff(ratios)
-            if not np.all(gains > np.finfo(float).eps * ratios[1:]):
-                continue
+            stable = 0
+            previous_span = np.inf
+            inner = samples[neighbor]
+            message = f"Unresolved {side} tail growth"
+            for _ in range(48):
+                outer = edge + (edge - center)
+                if not np.isfinite(outer) or outer == edge:
+                    break
+                probes = np.linspace(edge, outer, 9)
+                try:
+                    band = {t: neg_ratio(t) for t in probes}
+                    ratios = -np.array(list(band.values()))
+                    band[neighbor] = inner
+                    _refine_minima(neg_ratio, band, "PDF ratio")
+                except ScipyFailedError as exc:
+                    raise ScipyFailedError(f"{message}: {exc}") from exc
 
-            # A slowing tail may be below an observed peak or effectively
-            # flat at the requested tolerance. Neither proves a global bound.
-            if gains[-1] < gains[0] and (
-                ratios[-1] < best * (1 - error)
-                or np.isclose(ratios[-1], ratios[-3], rtol=error, atol=0)
-            ):
-                continue
-            growing.append(side)
-
-        if growing:
-            sides = " and ".join(growing)
-            raise ScipyFailedError(
-                f"Unresolved {sides} tail growth. The PDF ratio is still increasing "
-                f"at the edge of [{left}, {right}]."
-            )
+                # Require two declining or nearly flat bands. A small but
+                # persistent increase alone is not evidence of convergence.
+                span = np.ptp(ratios)
+                scale = max(1.0, ratios.max())
+                flat = span <= error * scale / 100 and (
+                    span < previous_span or span <= 32 * np.finfo(float).eps * scale
+                )
+                stable = stable + 1 if flat or np.all(np.diff(ratios) <= 0) else 0
+                if stable >= 2:
+                    break
+                previous_span = span
+                neighbor, edge = probes[-2], outer
+                inner = band[neighbor]
+            if stable < 2:
+                raise ScipyFailedError(f"{message} beyond x={edge}.")
         return best
 
     if not _support_check(proposal_support, target_support):
