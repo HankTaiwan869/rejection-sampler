@@ -33,7 +33,7 @@ Repository = "https://github.com/HankTaiwan869/rejection-sampler"
 Issues = "https://github.com/HankTaiwan869/rejection-sampler/issues"
 
 [build-system]
-requires = ["uv-build>=0.12.14,<0.13.0"]
+requires = ["uv_build>=0.14.0,<0.15.0"]
 build-backend = "uv_build"
 
 [dependency-groups]
