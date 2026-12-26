@@ -14,6 +14,9 @@ or
 ```bash
 uv add rejection-sampler
 ```
+
+For optional Matplotlib support, use `pip install "rejection-sampler[plot]"` or `uv add "rejection-sampler[plot]"`.
+
 # Usage
 Import the function:
 ```python
@@ -83,6 +86,25 @@ M = find_optimal_M(
 
 print(M)
 ```
+
+
+# Visual check
+For sanity checks, plot the target and the scaled proposal with `plot_check()`.
+
+```python
+import matplotlib.pyplot as plt
+from rejection_sampler import plot_check
+
+support = (-np.inf, np.inf)
+ax = plot_check(target_pdf, support, proposal_pdf, support, M, xlim=(-5, 5))
+plt.show()
+```
+
+`plot_check()` returns a Matplotlib `Axes`. It defaults to the target support. For unbounded targets, supply a finite `xlim`.
+
+![Illustrations](https://raw.githubusercontent.com/HankTaiwan869/rejection-sampler/main/plots/demonstration.png)
+
+*Check if the scaled proposal density envelops the target density.*
 
 
 # Parameters

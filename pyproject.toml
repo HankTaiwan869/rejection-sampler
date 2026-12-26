@@ -28,6 +28,9 @@ dependencies = [
     "sympy>=1.14.0",
 ]
 
+[project.optional-dependencies]
+plot = ["matplotlib"]
+
 [project.urls]
 Repository = "https://github.com/HankTaiwan869/rejection-sampler"
 Issues = "https://github.com/HankTaiwan869/rejection-sampler/issues"
