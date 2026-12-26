@@ -1,5 +1,5 @@
 # rejection-sampler
-A small Python package for validating rejection sampling setups and computing the optimal rejection constant (`M`).
+A lightweight Python package for validating rejection sampling setups and computing the optimal rejection constant (`M`).
 The package supports both callable Python functions and symbolic SymPy expressions for target and proposal probability density functions (PDF).
 
 In rejection sampling, optimal `M` is the smallest constant such that, for all x in the target support:
@@ -15,18 +15,20 @@ or
 uv add rejection-sampler
 ```
 # Usage
-Import the main function:
+Import the function:
 ```python
 from rejection_sampler import find_optimal_M
 ```
-The function supports two ways of PDF definition: *callable input* and *symbolic input* (with SymPy). In general, symbolic input has a much **higher** chance of success. When calling the function, 4 arguments must be provided: target_pdf, target_support, proposal_pdf, proposal_support.
+The function supports two ways of PDF definition: *callable input* and *symbolic input* (with SymPy). Sumbolic input is generally preferred. When calling the function, 4 arguments must be provided: target_pdf, target_support, proposal_pdf, proposal_support.
 ## Example 1: Callable input
 ```python
 def target_pdf(x):
     return 2 * x if 0 <= x <= 1 else 0.0
 
+
 def proposal_pdf(x):
     return 1.0 if 0 <= x <= 1 else 0.0
+
 
 M = find_optimal_M(
     target_pdf=target_pdf,
@@ -57,25 +59,26 @@ print(M)
 ```
 
 # Infinite support
-For numerical inputs with infinite support, the argument `bounds` must be provided (see Note for more info on `bounds`):
+Use `np.inf` or `-np.inf` for infinite endpoints. The numerical search starts near the target’s main mass and expands each infinite tail independently.
+
 ```python
 import numpy as np
 from rejection_sampler import find_optimal_M
 
+
 def target_pdf(x):
     return np.exp(-0.5 * x * x) / np.sqrt(2 * np.pi)
+
 
 def proposal_pdf(x):
     return 1.0 / (np.pi * (1 + x * x))
 
+
 M = find_optimal_M(
     target_pdf=target_pdf,
-    target_support=(-sp.oo, sp.oo),
-    # or use (-np.inf, np.inf)
-    # or use (-float("inf"), float("inf")) for infinite support
+    target_support=(-np.inf, np.inf),
     proposal_pdf=proposal_pdf,
     proposal_support=(-np.inf, np.inf),
-    bounds=(-10.0, 10.0),
 )
 
 print(M)
@@ -87,14 +90,23 @@ print(M)
 - `target_support`: support of the target PDF
 - `proposal_pdf`: proposal probability density function, either callable or SymPy expression
 - `proposal_support`: support of the proposal PDF
-- `error`: numerical tolerance for validation
-- `bounds`: search interval for numerical optimization for pdfs with infinite support
+- `error`: numerical tolerance for validation and tail stabilization (default `1e-6`)
 
-# Note
-- When writing mathematical expressions (eg. `exp`, `log`, `sqrt`, `inf`), use `SymPy` or `NumPy` instead of the built-in `math` module.
-- When checking complicated PDFs, `SymPy` input has a much **higher** rate of success. Always use `SymPy` if possible.
-- For infinite-support inputs, choose **appropriately large** `bounds`. `bounds` should contain where the maximum of target_pdf / proposal_pdf is. Choose a larger `bounds` if possible. For certain cases, the appropriate `bounds` might require some trial and errors to figure out.
-- **Known issue**: For certain PDFs, there might be overflowing/underflowing issues. For example, when sampling *the standard Gumbel distribution for maxima* with *Cauchy distribution*, the calculation overflows when `bounds` are too large, and an appropriate `bounds` is (-10, 10).
+# What works and what may not
+
+The [test results](tests/README.md) cover smooth, piecewise and mixed densities on finite and infinite intervals. SymPy can establish the exact supremum when it resolves the extrema and limits.
+
+Finding the supremum numerically is inherently difficult, especially over infinite support. A `RuntimeWarning` is issued whenever the algorithm returns a numerical estimate, since it cannot guarantee that the global supremum has been found. **Check that the envelope holds before sampling.** An underestimated `M` can bias the sample.
+
+`ScipyFailedError` means the numerical search was inconclusive. `PDFValidationError` indicates an invalid PDF, incompatible support or a proven failure of the envelope condition.
+
+Use stable formulas because the PDFs may be evaluated far into the tails. For example, compute the standard logistic density as `z / (1 + z)**2` with `z = np.exp(-abs(x))` to avoid overflow.
+
+# Release 1.0.0
+
+- **Breaking change** — `bounds` is deprecated and no longer needed. Simply remove it from existing calls. (Fixed search windows could miss tail maxima, so the search now expands each infinite tail automatically.)
+- Improved PDF validation and checks at endpoints, shared zeros and piecewise joins.
+- Added warnings for numerical estimates and explicit errors for unresolved tail growth.
 
 # Source code
 - GitHub: https://github.com/HankTaiwan869/rejection-sampler

@@ -7,4 +7,4 @@ the optimal rejection constant M.
 
 from rejection_sampler.core import PDF, find_optimal_M
 
-__all__ = ["find_optimal_M", "PDF"]
+__all__ = ["PDF", "find_optimal_M"]

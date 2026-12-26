@@ -172,7 +172,7 @@ def find_optimal_M(
             if samples[lo] == samples[center] == samples[hi]:
                 continue
             refined = optimize.minimize_scalar(
-                lambda offset: objective(center + offset),
+                lambda offset, center=center: objective(center + offset),
                 bounds=(lo - center, hi - center),
                 method="bounded",
                 options={"xatol": (hi - lo) * 1e-12},
@@ -229,9 +229,12 @@ def find_optimal_M(
 
         def check_minimum(t: float) -> float:
             value = density(t)
-            if pdf is proposal and value == 0:
-                if target.support[0] <= t <= target.support[1]:
-                    proposal_zeros.add(t)
+            if (
+                pdf is proposal
+                and value == 0
+                and target.support[0] <= t <= target.support[1]
+            ):
+                proposal_zeros.add(t)
             return value
 
         def transformed(t: float) -> float:
@@ -255,7 +258,12 @@ def find_optimal_M(
         if finite:
             check_interval(a, b)
         try:
-            options = dict(limit=200, full_output=True, epsabs=error / 10, epsrel=0)
+            options = {
+                "limit": 200,
+                "full_output": True,
+                "epsabs": error / 10,
+                "epsrel": 0,
+            }
             with np.errstate(
                 over="raise", invalid="ignore", divide="ignore", under="ignore"
             ):
@@ -412,7 +420,9 @@ def find_optimal_M(
         if unresolved:
             raise SympyFailedError(unresolved)
         if not _valid_M(best):
-            raise SympyFailedError("Could not establish a finite maximum of at least 1.")
+            raise SympyFailedError(
+                "Could not establish a finite maximum of at least 1."
+            )
         return best
 
     def _check_with_scipy(proposal: _PDF, target: _PDF) -> float:
@@ -420,9 +430,10 @@ def find_optimal_M(
         g = _as_callable(proposal)
         a, b = target.support
         # Symbolic validation may have finished without taking numerical samples.
-        if not np.all(np.isfinite(search_interval)):
-            if not _check_numeric_pdf(target, "Target pdf"):
-                raise ScipyFailedError("Could not locate the numerical target mass.")
+        if not np.all(np.isfinite(search_interval)) and not _check_numeric_pdf(
+            target, "Target pdf"
+        ):
+            raise ScipyFailedError("Could not locate the numerical target mass.")
         left, right = search_interval
 
         def _ratio_at(t: float) -> float | None:
@@ -580,7 +591,6 @@ def find_optimal_M(
             M = _check_with_scipy(proposal, target)
     else:
         M = _check_with_scipy(proposal, target)
-
 
     if not _valid_M(M):
         raise ScipyFailedError("Could not establish a finite maximum of at least 1.")

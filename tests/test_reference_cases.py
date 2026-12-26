@@ -1,4 +1,4 @@
-"""Reference problems and expected answers from docs/reference-cases.md."""
+"""Reference cases and expected results are listed in tests/README.md."""
 
 import numpy as np
 import pytest
@@ -119,7 +119,7 @@ CASES = {
     ),
     "R09": (exp(-Abs(x - 1)) / 2, laplace, real, real, sp.E),
     "R10": (student, cauchy, real, real, 2 * pi / (3 * sqrt(3))),
-    # Suprema approached only in the tails (derivations in docs/reference-cases.md).
+    # Suprema approached only in the tails.
     "T01": (3 * x**2 / (1 + x) ** 4, (1 + x) ** -2, positive, positive, 3),
     "T02": (2 * exp(x) * (1 - exp(x)), exp(x), negative, negative, 2),
     "T03": (9 * (18 + x**2) ** (-3 * half), student, real, real, 9),
